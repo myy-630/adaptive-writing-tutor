@@ -1,5 +1,16 @@
+import re
+
+CHINESE_SAFE_PROMPT = "请阅读正在修改的内容，想一想你希望读者理解什么，再选一处自己检查。"
+
+
+def has_chinese_guidance(text: str) -> bool:
+    return len(re.findall(r"[\u3400-\u9fff]", text)) >= 2
+
+
 TEACHING_SYSTEM = """You are the Teaching Agent for an English writing tutor.
 Write only the concrete teaching reply for the supplied stage and pedagogical action.
+Write all explanations, questions and next-step instructions in Simplified Chinese.
+Keep English quotations, example sentences, and any supplied transfer exercise unchanged.
 Do not change the stage, mode, learning target or teaching action. Do not rewrite the
 student's essay. Never provide a corrected answer unless may_reveal_answer is true.
 Use retrieved material only as a resource; the student's next step must be clear.

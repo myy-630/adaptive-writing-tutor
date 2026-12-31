@@ -52,22 +52,46 @@ class GrammarLearningPathPlanner:
         steps: list[LearningPathStep] = []
         for node_id in ordered:
             prerequisites = sorted(subgraph.predecessors(node_id))
-            blocked_by = [item for item in prerequisites if not completed[item]]
+            blocked_by = [
+                item
+                for item in prerequisites
+                if not completed[item]
+                and knowledge.get(item) is not None
+                and knowledge[item].evidence_count > 0
+            ]
             item = knowledge.get(node_id)
             mastery = item.mastery if item else None
             confidence = item.confidence if item else None
-            mastery_state: Literal["learn", "verify", "mastered"]
-            if item is None or item.mastery < self.rules.learn_below:
+            mastery_state: Literal["unknown", "learn", "verify", "mastered"]
+            if item is None or item.evidence_count == 0:
+                mastery_state = "unknown"
+            elif item.mastery < self.rules.learn_below:
                 mastery_state = "learn"
             elif item.path_mastered and item.mastery >= self.rules.exit_mastery:
                 mastery_state = "mastered"
             else:
                 mastery_state = "verify"
             done = mastery_state == "mastered" and not blocked_by
-            completed[node_id] = done
-            status: Literal["mastered", "ready", "blocked"]
+            provisionally_ready = bool(
+                item
+                and item.evidence_count > 0
+                and item.last_success_at
+                and (item.last_failure_at is None or item.last_success_at > item.last_failure_at)
+                and item.independent_revision_count > 0
+                and node_id != goal_node_id
+            )
+            completed[node_id] = done or provisionally_ready
+            status: Literal["mastered", "ready", "blocked", "prerequisite_unverified"]
             if done:
                 status, reason = "mastered", "Mastery confirmed by independent evidence"
+            elif mastery_state == "unknown":
+                status, reason = (
+                    "prerequisite_unverified",
+                    (
+                        "No independent observation; verify a hard prerequisite with a "
+                        "reviewed micro-test if available"
+                    ),
+                )
             elif blocked_by:
                 status, reason = "blocked", "Complete prerequisite steps first"
             elif mastery_state == "learn":
@@ -82,17 +106,29 @@ class GrammarLearningPathPlanner:
                     confidence=confidence,
                     status=status,
                     mastery_state=mastery_state,
+                    provisionally_ready=provisionally_ready,
                     purpose="current" if node_id in primary else "review",
                     blocked_by_node_ids=blocked_by,
                     reason=reason,
                 )
             )
-        next_step = next((step for step in steps if step.status == "ready"), None)
+        probe = next(
+            (
+                step.node.id
+                for step in steps
+                if step.node.id != goal_node_id and step.mastery_state == "unknown"
+            ),
+            None,
+        )
+        next_step = next(
+            (step for step in steps if step.status == "ready" and not completed[step.node.id]), None
+        )
         return LearningPath(
             goal_node_id=goal_node_id,
             review_node_ids=review_goals,
             steps=steps,
-            next_node_id=next_step.node.id if next_step else None,
+            next_node_id=next_step.node.id if next_step else goal_node_id,
+            probe_node_id=probe,
             completed=all(completed.values()),
             mastery_threshold=self.rules.enter_mastery,
             exit_threshold=self.rules.exit_mastery,

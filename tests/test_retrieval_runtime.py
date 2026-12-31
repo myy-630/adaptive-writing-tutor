@@ -52,7 +52,7 @@ def test_lifespan_reuses_loaded_retriever_across_turns(
     with TestClient(create_app(Settings(), provider)) as client:
         runtime = client.app.state.retrieval_runtime
         first = runtime.current()
-        assert first.metadata is not None
+        assert first.encoder is None
         assert runtime.current() is first
         assert client.app.state.model_provider is provider
         assert (
@@ -103,7 +103,7 @@ def test_lifespan_reuses_loaded_retriever_across_turns(
             )
             assert response.status_code == 200, response.text
             assert runtime.current() is first
-        assert loads == 1
+        assert loads == 0  # v0.38 reads published pgvector corpora, never the old NPZ.
 
 
 def test_missing_index_recovers_and_reloads_on_new_version(tmp_path: Path) -> None:

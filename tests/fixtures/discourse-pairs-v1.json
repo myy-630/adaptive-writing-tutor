@@ -1,0 +1,50 @@
+{
+  "library-base": {
+    "id": "library-base",
+    "prompt": "Should the school test later library hours? Explain why and how to evaluate the trial.",
+    "genre": "proposal",
+    "text": "I recommend a four-week trial of later library hours on Tuesdays. Students who share a room at home often need a quiet place to study after sports practice.\n\nBefore the trial starts, the librarian should count how many students arrive in the last half hour of the normal school day. She should also ask those students whether they would stay longer if they could.\n\nOnce those figures are available, the librarian can compare them with attendance during the four extra Tuesday sessions. She should record staffing costs as well.\n\nIf enough students use the extra time to justify the cost, the school can extend the trial. Otherwise, it can return to normal hours."
+  },
+  "library-order": {
+    "id": "library-order",
+    "prompt": "Should the school test later library hours? Explain why and how to evaluate the trial.",
+    "genre": "proposal",
+    "text": "I recommend a four-week trial of later library hours on Tuesdays. Students who share a room at home often need a quiet place to study after sports practice.\n\nOnce those figures are available, the librarian can compare them with attendance during the four extra Tuesday sessions. She should record staffing costs as well.\n\nBefore the trial starts, the librarian should count how many students arrive in the last half hour of the normal school day. She should also ask those students whether they would stay longer if they could.\n\nIf enough students use the extra time to justify the cost, the school can extend the trial. Otherwise, it can return to normal hours."
+  },
+  "library-claim": {
+    "id": "library-claim",
+    "prompt": "Should the school test later library hours? Explain why and how to evaluate the trial.",
+    "genre": "proposal",
+    "text": "I recommend a four-week trial of later library hours on Tuesdays. Students who share a room at home often need a quiet place to study after sports practice.\n\nBefore the trial starts, the librarian should count how many students arrive in the last half hour of the normal school day. She should also ask those students whether they would stay longer if they could. Opening the library for one extra hour will double every student’s exam score within a week.\n\nOnce those figures are available, the librarian can compare them with attendance during the four extra Tuesday sessions. She should record staffing costs as well.\n\nIf enough students use the extra time to justify the cost, the school can extend the trial. Otherwise, it can return to normal hours."
+  },
+  "library-conflict": {
+    "id": "library-conflict",
+    "prompt": "Should the school test later library hours? Explain why and how to evaluate the trial.",
+    "genre": "proposal",
+    "text": "I recommend a four-week trial of later library hours on Tuesdays. Students who share a room at home often need a quiet place to study after sports practice.\n\nBefore the trial starts, the librarian should count how many students arrive in the last half hour of the normal school day. She should also ask those students whether they would stay longer if they could.\n\nOnce those figures are available, the librarian can compare them with attendance during the four extra Tuesday sessions. She should record staffing costs as well.\n\nI therefore oppose any trial of later library hours on Tuesdays, even for four weeks."
+  },
+  "garden-base": {
+    "id": "garden-base",
+    "prompt": "Write a proposal for a community garden. Explain how volunteers could choose plants and evaluate the project.",
+    "genre": "proposal",
+    "text": "I suggest starting a small community garden in the unused courtyard. A pilot with two raised beds would let residents try gardening without committing to a large expense.\n\nFirst, volunteers should ask each family to name three vegetables they would actually cook. They can then make a list of the five most popular choices.\n\nUsing that list, the gardening club can select plants that suit the amount of sunlight in the courtyard. Volunteers could share the watering by taking turns each weekend.\n\nAt the end of the season, we should weigh the harvest and ask families how much they used. These results will help us decide whether to add another bed."
+  },
+  "garden-order": {
+    "id": "garden-order",
+    "prompt": "Write a proposal for a community garden. Explain how volunteers could choose plants and evaluate the project.",
+    "genre": "proposal",
+    "text": "I suggest starting a small community garden in the unused courtyard. A pilot with two raised beds would let residents try gardening without committing to a large expense.\n\nUsing that list, the gardening club can select plants that suit the amount of sunlight in the courtyard. Volunteers could share the watering by taking turns each weekend.\n\nFirst, volunteers should ask each family to name three vegetables they would actually cook. They can then make a list of the five most popular choices.\n\nAt the end of the season, we should weigh the harvest and ask families how much they used. These results will help us decide whether to add another bed."
+  },
+  "garden-claim": {
+    "id": "garden-claim",
+    "prompt": "Write a proposal for a community garden. Explain how volunteers could choose plants and evaluate the project.",
+    "genre": "proposal",
+    "text": "I suggest starting a small community garden in the unused courtyard. A pilot with two raised beds would let residents try gardening without committing to a large expense.\n\nFirst, volunteers should ask each family to name three vegetables they would actually cook. They can then make a list of the five most popular choices. Growing these vegetables will eliminate all illness among local residents in a month.\n\nUsing that list, the gardening club can select plants that suit the amount of sunlight in the courtyard. Volunteers could share the watering by taking turns each weekend.\n\nAt the end of the season, we should weigh the harvest and ask families how much they used. These results will help us decide whether to add another bed."
+  },
+  "garden-conflict": {
+    "id": "garden-conflict",
+    "prompt": "Write a proposal for a community garden. Explain how volunteers could choose plants and evaluate the project.",
+    "genre": "proposal",
+    "text": "I suggest starting a small community garden in the unused courtyard. A pilot with two raised beds would let residents try gardening without committing to a large expense.\n\nFirst, volunteers should ask each family to name three vegetables they would actually cook. They can then make a list of the five most popular choices.\n\nUsing that list, the gardening club can select plants that suit the amount of sunlight in the courtyard. Volunteers could share the watering by taking turns each weekend.\n\nFor these reasons I reject even a small pilot garden in the courtyard and recommend leaving it unused."
+  }
+}

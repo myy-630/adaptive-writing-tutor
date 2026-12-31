@@ -37,6 +37,8 @@ class PolicyContext(DomainModel):
     consecutive_failures: int = Field(ge=0)
     average_hint_level: float = Field(ge=0, le=4)
     confusion_score: float = Field(ge=0, le=1)
+    versioned_evidence: bool = False
+    verified_issue_failures: int = Field(default=0, ge=0)
 
     @classmethod
     def from_student_state(

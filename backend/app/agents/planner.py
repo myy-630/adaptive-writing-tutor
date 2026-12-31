@@ -48,7 +48,7 @@ class PlannerAgent:
         if not isinstance(state, StudentStateSnapshot):
             raise TypeError("read_state returned an unexpected result")
         next_stage = self._next_stage(stage) if stage_passed else stage
-        selected_mode = self._mode(state)
+        selected_mode = mode if mode == TeachingMode.INDEPENDENT else self._mode(state)
         priority_node = (
             min(state.knowledge, key=lambda item: (item.mastery, item.node_id)).node_id
             if state.knowledge
@@ -133,6 +133,109 @@ class PlannerAgent:
                 "prerequisite_node_id": prerequisite,
                 "learning_path": path,
                 "rationale": f"{plan.rationale}; observed_target={target}",
+            }
+        )
+
+    async def incorporate_report(
+        self,
+        plan: PlannerPlan,
+        report,
+        *,
+        student_id,
+        session_id,
+        recurrences=None,
+        redraft_review: bool = False,
+    ) -> PlannerPlan:
+        """Pick one evidenced issue, with task blockers ahead of stage-local issues."""
+        from app.tutor.essay_status import (
+            confirmed_grammar_edit,
+            dimension_status,
+            finding_dimension,
+        )
+        from app.tutor.grammar_corrections import is_expression_advice
+        from app.workflows.redraft_review import REVIEW_STAGES
+
+        dimension = next(
+            (key for key, (stage, _) in REVIEW_STAGES.items() if stage == plan.stage), None
+        )
+        available = {d for d in REVIEW_STAGES if dimension_status(report.results, d) == "available"}
+        candidates = [
+            finding
+            for finding in report.findings
+            if finding.verification_status == "verified"
+            and (
+                finding_dimension(finding) in available
+                or (redraft_review and confirmed_grammar_edit(report, finding))
+            )
+            and (
+                finding_dimension(finding) == dimension
+                or (not redraft_review and finding.severity == "blocking")
+            )
+            and (not redraft_review or not is_expression_advice(finding))
+        ]
+        if not candidates:
+            return plan.model_copy(
+                update={
+                    "target_issue_id": None,
+                    "target_knowledge_node_id": None,
+                    "draft_version": report.draft.version,
+                    "learning_path": None,
+                    "prerequisite_node_id": None,
+                }
+            )
+        severity = {"blocking": 0, "moderate": 1, "minor": 2}
+        snapshot = await self.tools.invoke(
+            actor="planner",
+            session_id=session_id,
+            name="read_state",
+            arguments={"student_id": student_id},
+        )
+        if not isinstance(snapshot, StudentStateSnapshot):
+            raise TypeError("read_state returned an unexpected result")
+        knowledge = {value.node_id: value.mastery for value in snapshot.knowledge}
+        abilities = {
+            value.dimension.value: value.rubric_score
+            for value in snapshot.abilities
+            if value.evidence_count > 0
+        }
+        recurrences = recurrences or {}
+
+        def priority(item):
+            item_dimension = finding_dimension(item)
+            mastery = (
+                knowledge.get(item.knowledge_node_id, 0.5)
+                if item_dimension == "grammar"
+                else abilities.get(
+                    "sentence_expression" if item_dimension == "language" else item_dimension, 0.5
+                )
+            )
+            return (
+                severity[item.severity],
+                item_dimension != dimension,
+                item_dimension == "grammar" and item.knowledge_node_id is None,
+                -recurrences.get(item.issue_id, 0),
+                item.kind.value,
+                mastery,
+                str(item.issue_id),
+            )
+
+        chosen = min(candidates, key=priority)
+        path = await self._learning_path(session_id, student_id, chosen.knowledge_node_id)
+        return plan.model_copy(
+            update={
+                "target_issue_id": chosen.issue_id,
+                "target_knowledge_node_id": chosen.knowledge_node_id,
+                "draft_version": report.draft.version,
+                "learning_path": path,
+                "prerequisite_node_id": (
+                    path.next_node_id
+                    if path and path.next_node_id != chosen.knowledge_node_id
+                    else None
+                ),
+                "rationale": (
+                    f"Verified {chosen.kind.value} issue {chosen.issue_id}; "
+                    f"severity={chosen.severity}; draft={report.draft.version}"
+                ),
             }
         )
 

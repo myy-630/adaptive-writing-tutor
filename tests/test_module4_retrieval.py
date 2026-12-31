@@ -201,7 +201,7 @@ def test_stale_or_missing_index_and_invalid_source(retrieval_system: tuple, tmp_
 
 
 def test_all_resource_types_have_stable_enum_values() -> None:
-    assert len(ResourceType) == 10
+    assert len(ResourceType) == 11
     with pytest.raises(ValueError):
         RetrievalResource.model_validate(
             {

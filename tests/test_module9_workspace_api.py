@@ -1,30 +1,15 @@
 from uuid import uuid4
 
-from app.agents.schemas import EvaluatorJudgement, TeachingText
 from app.api.main import create_app
 from app.core.config import Settings
 from app.db.session import create_database_engine, create_session_factory
 from app.services.knowledge_graph.seed import seed_canonical_graph
 from fastapi.testclient import TestClient
+from test_v038 import Provider
 
 
-class WorkspaceProvider:
-    async def generate_structured(
-        self, *, system_prompt: str, user_prompt: str, response_type: type
-    ) -> object:
-        if response_type is TeachingText:
-            return TeachingText(text="Look at the target sentence and revise it yourself.")
-        if response_type is EvaluatorJudgement:
-            return EvaluatorJudgement(
-                accurate_to_issue=True,
-                scaffold_too_strong=False,
-                scaffold_too_weak=False,
-                actionable_next_step=True,
-                stage_appropriate=True,
-                ghostwriting=False,
-                rationale="Appropriate guidance",
-            )
-        raise AssertionError(response_type)
+class WorkspaceProvider(Provider):
+    pass
 
 
 INITIAL = (
@@ -34,7 +19,89 @@ INITIAL = (
 )
 
 
+def test_previous_stage_reopens_saved_work_without_discarding_drafts():
+    settings = Settings()
+    student_id, task_id, session_id = (str(uuid4()) for _ in range(3))
+    with TestClient(create_app(settings, WorkspaceProvider())) as client:
+        registration = client.post(
+            "/students", json={"id": student_id, "grade": 9, "learning_goal": "Write"}
+        )
+        assert registration.status_code == 200
+        client.headers["Authorization"] = f"Bearer {registration.json()['access_token']}"
+        assert (
+            client.post(
+                "/tasks",
+                json={
+                    "id": task_id,
+                    "prompt": "School day",
+                    "genre": "narrative",
+                    "grade": 9,
+                    "required_points": ["friends"],
+                },
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/sessions", json={"id": session_id, "student_id": student_id, "task_id": task_id}
+            ).status_code
+            == 200
+        )
+        _turn(client, session_id, student_id, {"kind": "start"})
+        analysis = {
+            "audience": "classmates",
+            "purpose": "describe",
+            "genre": "narrative",
+            "required_points": ["friends"],
+            "tense": "present",
+            "person": "first",
+            "constraints": "on topic",
+        }
+        _turn(client, session_id, student_id, {"kind": "response", "prompt_analysis": analysis})
+        _turn(client, session_id, student_id, {"kind": "response", "text": INITIAL})
+        path = f"/sessions/{session_id}/previous-stage"
+        body = {"student_id": student_id, "expected_stage": "grammar_revision", "draft_version": 1}
+        assert client.post(path, json={**body, "draft_version": 0}).status_code == 409
+        response = client.post(path, json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["stage"] == "first_draft"
+        view = client.get(f"/sessions/{session_id}", params={"student_id": student_id}).json()
+        assert view["stage"] == "first_draft"
+        assert view["current_draft"] == INITIAL
+        assert view["draft_version"] == 1
+        assert view["last_result"] is None or view["last_result"]["stage"] == "first_draft"
+        assert client.post(path, json=body).status_code == 409
+        result = _turn(
+            client,
+            session_id,
+            student_id,
+            {"kind": "response", "text": INITIAL + " We enjoyed the afternoon."},
+        )
+        assert result["stage"] == "grammar_revision"
+        view = client.get(f"/sessions/{session_id}", params={"student_id": student_id}).json()
+        assert view["draft_version"] == 2
+        assert view["current_draft"].endswith("We enjoyed the afternoon.")
+        response = client.post(
+            path,
+            json={
+                "student_id": student_id,
+                "expected_stage": "grammar_revision",
+                "draft_version": 2,
+            },
+        )
+        assert response.status_code == 200
+        response = client.post(
+            path,
+            json={"student_id": student_id, "expected_stage": "first_draft", "draft_version": 2},
+        )
+        assert response.status_code == 200
+        assert response.json()["previous_submission"]["prompt_analysis"] == analysis
+
+
 def _turn(client: TestClient, session_id: str, student_id: str, submission: dict) -> dict:
+    if submission.get("text"):
+        view = client.get(f"/sessions/{session_id}", params={"student_id": student_id}).json()
+        submission = {**submission, "based_on_version": view["draft_version"]}
     response = client.post(
         f"/sessions/{session_id}/turn",
         json={"student_id": student_id, "submission": submission},
@@ -143,6 +210,8 @@ def test_independent_workspace_exposes_no_guidance() -> None:
             assert view.status_code == 200
             assert view.json()["last_result"] is None
             assert view.json()["grammar_hints"] == []
+            assert view.json()["grammar_lesson"] is None
+            assert view.json()["grammar_map"] == []
             assert view.json()["knowledge_paths"] == []
     finally:
         engine.dispose()

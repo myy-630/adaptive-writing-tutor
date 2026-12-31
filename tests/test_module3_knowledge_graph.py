@@ -30,8 +30,8 @@ def graph_service() -> tuple[GrammarKnowledgeGraph, sessionmaker[Session], Engin
 def test_core_nodes_relationships_and_idempotent_seed(graph_service: tuple) -> None:
     graph, sessions, _ = graph_service
     validation = graph.assert_valid()
-    assert validation.node_count == 50
-    assert validation.edge_count == 56
+    assert validation.node_count == 53
+    assert validation.edge_count == 60
     assert CORE_REQUIRED_IDS <= graph.nodes.keys()
     assert [node.id for node in graph.children("grammar")] == [
         "clauses_connectors",
@@ -46,8 +46,8 @@ def test_core_nodes_relationships_and_idempotent_seed(graph_service: tuple) -> N
     graph.refresh()
     assert graph.validate() == validation
     with sessions() as db:
-        assert db.scalar(select(func.count()).select_from(KnowledgeNodeRecord)) == 50
-        assert db.scalar(select(func.count()).select_from(KnowledgeEdgeRecord)) == 56
+        assert db.scalar(select(func.count()).select_from(KnowledgeNodeRecord)) == 53
+        assert db.scalar(select(func.count()).select_from(KnowledgeEdgeRecord)) == 60
 
 
 def test_prerequisites_related_concepts_and_error_linking(graph_service: tuple) -> None:
@@ -119,8 +119,8 @@ def test_overlay_reads_real_student_state(graph_service: tuple) -> None:
         )
     )
     overlay = {entry.node.id: entry for entry in graph.overlay(student.id, manager)}
-    assert overlay["subject_verb_agreement"].mastery is not None
-    assert overlay["subject_verb_agreement"].confidence == pytest.approx(0.25)
+    assert overlay["subject_verb_agreement"].mastery is None
+    assert overlay["subject_verb_agreement"].confidence is None
     assert overlay["article"].mastery is None
     assert overlay["article"].evidence_count == 0
 

@@ -60,6 +60,7 @@ class ResourceType(StrEnum):
     GRAMMAR_EXPLANATION = "grammar_explanation"
     STRUCTURE_EXAMPLE = "structure_example"
     TRANSFER_EXERCISE = "transfer_exercise"
+    RUBRIC_EXAMPLE = "rubric_example"
 
 
 class ResourceOrigin(StrEnum):

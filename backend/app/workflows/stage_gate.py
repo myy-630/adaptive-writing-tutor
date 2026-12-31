@@ -66,9 +66,24 @@ class StageGate:
         needs_transfer: bool = False,
         transfer_node_id: str | None = None,
         prior_hint_level: int = 0,
+        redraft_review: bool = False,
     ) -> StageOutcome:
         if submission.kind == "start":
+            if redraft_review:
+                passed, feedback, _ = self._check_rewrite(current_draft or "", first_draft)
+                return StageOutcome(stage, passed, False, feedback)
             return StageOutcome(stage, False, False, "Begin the current stage when ready.")
+        if submission.kind == "retry_analysis":
+            revision_stages = {
+                TeachingStage.GRAMMAR_REVISION, TeachingStage.STRUCTURE_REVISION,
+                TeachingStage.CONTENT_EXPANSION, TeachingStage.LANGUAGE_REFINEMENT,
+            }
+            if not current_draft or (stage not in revision_stages and not redraft_review):
+                raise DomainError("retry_not_available", "No saved revision to retry", 409)
+            if redraft_review:
+                passed, feedback, _ = self._check_rewrite(current_draft, first_draft)
+                return StageOutcome(stage, passed, False, feedback)
+            return StageOutcome(stage, False, False, "已请求重新分析本版作文。")
         if stage == TeachingStage.FINAL_EVALUATION:
             if submission.kind != "finalize" or not current_draft or not first_draft:
                 raise DomainError("finalization_not_ready", "Draft 1 and Draft 2 are required", 409)
@@ -110,7 +125,7 @@ class StageGate:
             else False
         )
         passed, feedback, save_draft = self._check_stage(
-            stage,
+            TeachingStage.SECOND_DRAFT if redraft_review else stage,
             mode,
             submission,
             task_genre,
@@ -236,16 +251,12 @@ class StageGate:
             )
             return passed, feedback, True
         if stage == TeachingStage.STRUCTURE_REVISION:
-            passed = (
-                (mode == TeachingMode.INDEPENDENT or submission.structure_plan is not None)
-                and len(text.split()) >= self.min_draft_words
-                and (mode != TeachingMode.INDEPENDENT or text != current_draft)
+            passed = len(text.split()) >= self.min_draft_words and (
+                mode != TeachingMode.INDEPENDENT or text != current_draft
             )
             return (
                 passed,
-                "Structure revision recorded."
-                if passed
-                else "Add opening, body, conclusion and revise the draft.",
+                "已记录结构修改。" if passed else "请检查段落结构，并提交符合字数要求的作文。",
                 passed,
             )
         if stage == TeachingStage.CONTENT_EXPANSION:
@@ -275,20 +286,18 @@ class StageGate:
                 passed,
             )
         if stage == TeachingStage.SECOND_DRAFT:
-            passed = (
-                submission.independent_revision
-                and len(text.split()) >= self.min_draft_words
-                and bool(first_draft)
-                and text != first_draft
-            )
-            return (
-                passed,
-                "Independent Draft 2 recorded."
-                if passed
-                else "Write Draft 2 independently from the revision checklist.",
-                passed,
-            )
+            return self._check_rewrite(text, first_draft)
         raise DomainError("unknown_stage", "Unsupported teaching stage", 422)
+
+    def _check_rewrite(self, text: str, first_draft: str | None) -> tuple[bool, str, bool]:
+        if not first_draft:
+            return False, "暂时找不到用于最终评估的初稿，请检查这篇作文的初稿记录。", False
+        words = text.split()
+        if len(words) < self.min_draft_words:
+            return False, f"请根据原题重写完整作文，至少写 {self.min_draft_words} 个词。", False
+        if words == first_draft.split():
+            return False, "提交的内容与初稿相同。请重新审题，用自己的话写出第二稿。", False
+        return True, "已提交二次重写。", True
 
     def _draft_feedback(self, passed: bool) -> str:
         return (

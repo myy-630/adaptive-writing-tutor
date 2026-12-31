@@ -1,6 +1,6 @@
 import json
 
-from app.agents.prompts import TEACHING_SYSTEM
+from app.agents.prompts import CHINESE_SAFE_PROMPT, TEACHING_SYSTEM, has_chinese_guidance
 from app.agents.schemas import TeachingRequest, TeachingText, TeachingTurn
 from app.agents.tool_runtime import AgentToolRuntime
 from app.core.errors import DomainError
@@ -22,14 +22,21 @@ class TeachingAgent:
     """Express an immutable policy decision in student-facing language."""
 
     def __init__(
-        self, provider: ModelProvider, tools: AgentToolRuntime, policy: PedagogyPolicy
+        self,
+        provider: ModelProvider,
+        tools: AgentToolRuntime,
+        policy: PedagogyPolicy,
+        versioned_service=None,
     ) -> None:
         self.provider = provider
         self.tools = tools
         self.policy = policy
+        self.versioned_service = versioned_service
 
     async def generate(self, request: TeachingRequest) -> TeachingTurn:
         self._validate_request(request)
+        if request.diagnosis_report is not None and self.versioned_service is not None:
+            return await self.versioned_service.generate(request)
         if request.plan.mode == TeachingMode.INDEPENDENT:
             return TeachingTurn(
                 session_id=request.session_id,
@@ -92,14 +99,16 @@ class TeachingAgent:
         allowed_ids = {item.resource.id for item in materials}
         if any(resource_id not in allowed_ids for resource_id in generated.used_resource_ids):
             raise DomainError("unapproved_resource", "Teaching reply cited an unavailable resource")
+        in_chinese = has_chinese_guidance(generated.text)
         return TeachingTurn(
             session_id=request.session_id,
             stage=request.plan.stage,
             mode=request.plan.mode,
             action=request.decision.action,
             target_knowledge_node_id=request.decision.target_knowledge_node_id,
-            text=generated.text,
-            used_resource_ids=generated.used_resource_ids,
+            text=generated.text if in_chinese else CHINESE_SAFE_PROMPT,
+            used_resource_ids=generated.used_resource_ids if in_chinese else [],
+            status="complete" if in_chinese else "degraded",
         )
 
     async def _materials(self, request: TeachingRequest) -> list[RetrievalResult]:

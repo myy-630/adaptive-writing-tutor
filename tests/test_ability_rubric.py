@@ -1,5 +1,7 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import cast
+from uuid import uuid4
 
 import pytest
 from app.domain.enums import AbilityDimension, TeachingMode, TeachingStage
@@ -11,6 +13,7 @@ from app.workflows.schemas import (
     StructurePlan,
     WorkflowSubmission,
 )
+from app.workflows.stage_gate import StageGate
 from pydantic import ValidationError
 
 
@@ -41,6 +44,20 @@ def score(
         current_draft=before,
         first_draft=first,
     )
+
+
+def test_structure_revision_accepts_draft_without_synthetic_structure_form() -> None:
+    text = "First, we met.\n\nWe worked together.\n\nFinally, we went home."
+    gate = StageGate(cast(GrammarAnalyzer, PatternAnalyzer()), min_draft_words=5)
+    outcome = gate.assess(
+        request_id=uuid4(), student_id=uuid4(), session_id=uuid4(), observed_at=datetime.now(UTC),
+        stage=TeachingStage.STRUCTURE_REVISION, mode=TeachingMode.GUIDED,
+        submission=WorkflowSubmission(kind="response", text=text), task_genre="narrative",
+        task_required_points=[], current_draft=text, first_draft=text,
+    )
+    assert outcome.passed and outcome.stage_after == TeachingStage.CONTENT_EXPANSION
+    assert outcome.rubric is not None
+    assert "opening_body_conclusion_detail" not in {item.code for item in outcome.rubric.criteria}
 
 
 def test_prompt_rubric_distinguishes_quality_with_same_gate_result() -> None:

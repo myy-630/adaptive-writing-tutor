@@ -31,6 +31,7 @@ from app.domain.enums import (
 )
 from app.domain.schemas import ErrorRecord, LearningEvidence
 from app.models import TeachingSessionRecord, WritingTaskRecord
+from app.services.grammar.analyzer import GrammarAnalyzer
 from app.services.grammar.schemas import GrammarError
 from app.services.knowledge_graph.graph import GrammarKnowledgeGraph
 from app.services.knowledge_graph.seed import seed_canonical_graph
@@ -122,6 +123,49 @@ def snapshot(
             confusion_score=0,
         ),
     )
+
+
+def test_planner_prefers_a_mapped_grammar_issue_at_equal_priority():
+    from uuid import UUID
+
+    from app.tutor.schemas import DiagnosticKind, Finding
+
+    student_state = snapshot()
+
+    class Tools:
+        async def invoke(self, **kwargs):
+            return student_state
+
+    planner = PlannerAgent(Tools())
+
+    async def no_path(*args):
+        return None
+
+    planner._learning_path = no_path
+    common = {
+        "kind": DiagnosticKind.GRAMMAR,
+        "severity": "moderate",
+        "verification_status": "verified",
+        "issue_type": "subject_verb_agreement",
+        "scope": "expression",
+        "dependencies": [],
+        "explanation": "Check the verb against the subject.",
+    }
+    unmapped = Finding(**common, issue_id=UUID(int=1), knowledge_node_id=None)
+    mapped = Finding(
+        **common, issue_id=UUID(int=2), knowledge_node_id="subject_verb_agreement"
+    )
+    report = SimpleNamespace(
+        results=[{"kind": "grammar", "status": "complete"}],
+        findings=[unmapped, mapped], draft=SimpleNamespace(version=1),
+    )
+    plan = PlannerPlan(stage=TeachingStage.GRAMMAR_REVISION, next_stage=None,
+                       mode=TeachingMode.GUIDED, scaffold_adjustment="hold", rationale="test")
+    result = asyncio.run(planner.incorporate_report(
+        plan, report, student_id=student_state.student.id, session_id=uuid4()
+    ))
+    assert result.target_issue_id == mapped.issue_id
+    assert result.target_knowledge_node_id == "subject_verb_agreement"
 
 
 def policy_context(
@@ -222,7 +266,7 @@ def test_tool_permission_validation_retry_fallback_and_trace() -> None:
         def fail_once(_args: ReadStateArgs) -> StudentStateSnapshot:
             attempts.append(1)
             if len(attempts) == 1:
-                raise RuntimeError("temporary")
+                raise ConnectionError("temporary")
             return state
 
         tools.register(
@@ -291,7 +335,9 @@ def test_tool_permission_validation_retry_fallback_and_trace() -> None:
         ToolCallStatus.FAILURE,
         ToolCallStatus.FAILURE,
         ToolCallStatus.SUCCESS,
+        ToolCallStatus.FAILURE,
         ToolCallStatus.SUCCESS,
+        ToolCallStatus.FAILURE,
         ToolCallStatus.DEGRADED,
         ToolCallStatus.FAILURE,
         ToolCallStatus.FAILURE,
@@ -299,6 +345,8 @@ def test_tool_permission_validation_retry_fallback_and_trace() -> None:
     assert [item.error_code for item in tools.trace if item.status == ToolCallStatus.FAILURE] == [
         "tool_forbidden",
         "invalid_arguments",
+        "ConnectionError",
+        "RuntimeError",
         "RuntimeError",
         "TimeoutError",
     ]
@@ -392,6 +440,9 @@ def test_teaching_agent_respects_plan_policy_and_uses_no_corrected_answer() -> N
     assert turn.action == req.decision.action
     assert turn.stage == req.plan.stage and turn.mode == req.plan.mode
     assert turn.target_knowledge_node_id == req.plan.target_knowledge_node_id
+    from app.agents.prompts import CHINESE_SAFE_PROMPT
+
+    assert turn.text == CHINESE_SAFE_PROMPT and turn.status == "degraded"
     assert "goes" not in provider.calls[0][1]
     assert 'may_reveal_answer": false' in provider.calls[0][1]
     assert len(tools.trace) == 1 and tools.trace[0].tool_name == "read_state"
@@ -584,10 +635,19 @@ def test_real_state_graph_and_retrieval_feed_agents() -> None:
                 stage_passed=False,
             )
         )
+        assert plan.target_knowledge_node_id is None  # Raw process errors are not mastery evidence.
+        plan = asyncio.run(
+            PlannerAgent(tools).incorporate_diagnosis(
+                plan,
+                GrammarAnalyzer(graph).analyze("She go to school."),
+                student_id=student.id,
+                session_id=session_id,
+            )
+        )
         assert plan.target_knowledge_node_id == "subject_verb_agreement"
         known_prerequisites = {item.id for item in graph.prerequisites("subject_verb_agreement")}
-        assert plan.prerequisite_node_id == "subject_predicate"
-        assert plan.prerequisite_node_id in known_prerequisites
+        assert plan.learning_path.probe_node_id == "identify_subject_predicate"
+        assert plan.learning_path.probe_node_id in known_prerequisites
         ctx = PolicyContext.from_student_state(
             state_before,
             stage=plan.stage,
@@ -663,7 +723,7 @@ def test_real_state_graph_and_retrieval_feed_agents() -> None:
         resource_id = materials[0].resource.id
         material_provider = ScriptedProvider(
             {
-                "text": "Look at the past-time pattern in the example, then revise your sentence.",
+                "text": "请观察例句中的过去时表达，再尝试修改自己的句子。",
                 "used_resource_ids": [str(resource_id)],
             }
         )
@@ -755,6 +815,7 @@ def test_deepseek_is_selected_without_exposing_key() -> None:
     provider = configured_responses_provider(settings)
     assert provider is not None
     assert provider.model == "deepseek-flash"
+    assert provider.reasoning_effort == "none"
     assert str(provider.client.base_url).rstrip("/") == "https://api.deepseek.com"
     assert "test-only-secret" not in repr(settings)
     asyncio.run(provider.aclose())
@@ -806,7 +867,10 @@ def test_deepseek_responses_wire_format_with_local_http_transport() -> None:
             http_client=http_client,
         )
         provider = ResponsesModelProvider(
-            api_key=SecretStr("test-only"), model="deepseek-flash", client=client
+            api_key=SecretStr("test-only"),
+            model="deepseek-flash",
+            client=client,
+            reasoning_effort="none",
         )
         try:
             return await provider.generate_structured(
@@ -824,4 +888,5 @@ def test_deepseek_responses_wire_format_with_local_http_transport() -> None:
     assert isinstance(body, dict)
     assert body["model"] == "deepseek-flash"
     assert body["text"]["format"]["type"] == "json_schema"
+    assert body["reasoning"] == {"effort": "none"}
     assert body["store"] is False

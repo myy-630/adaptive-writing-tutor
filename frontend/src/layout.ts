@@ -34,7 +34,7 @@ const STAGE_LAYOUTS: Record<Stage, LayoutConfig> = {
     main: ['essayEditor'], side: ['practiceQuestion', 'learningStatePanel'], bottom: ['teachingDialog'],
   },
   second_draft: {
-    main: ['essayEditor'], side: ['revisionChecklist', 'learningStatePanel'], bottom: [],
+    main: ['essayEditor'], side: [], bottom: [],
   },
   final_evaluation: {
     main: ['essayEditor'], side: ['revisionChecklist', 'learningStatePanel'], bottom: ['teachingDialog'],

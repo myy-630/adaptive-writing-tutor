@@ -242,7 +242,8 @@ def test_actual_state_graph_and_diagnostic_feed_policy() -> None:
             recent_error_recurrence=True,
         )
         assert policy_context.historical_error_count == 2
-        assert policy_context.mastery < 0.2
+        assert policy_context.mastery == 0.5
+        assert policy_context.mastery_confidence == 0
         decision = PedagogyPolicy().decide(policy_context)
         assert decision.action == PedagogyAction.KG_MICRO_LESSON
         assert decision.target_knowledge_node_id == diagnostic.knowledge_node_id

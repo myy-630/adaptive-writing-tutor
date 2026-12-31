@@ -161,10 +161,38 @@ EXTRA_EDGES: tuple[tuple[str, str, EdgeRelation], ...] = (
 
 
 def canonical_nodes() -> list[KnowledgeNode]:
-    return [
+    nodes = [
         KnowledgeNode(id=node_id, label=label, kind=NodeKind.CONCEPT, description=description)
         for node_id, label, _parent, description in CONCEPTS
     ] + list(OTHER_NODES)
+    nodes += [
+        KnowledgeNode(
+            id="article_usage",
+            label="冠词使用",
+            kind=NodeKind.CONCEPT,
+            description="可测的冠词选择技能",
+        ),
+        KnowledgeNode(
+            id="sentence_boundary",
+            label="分句边界",
+            kind=NodeKind.CONCEPT,
+            description="独立分句分隔与连接技能",
+        ),
+        KnowledgeNode(
+            id="identify_subject_predicate",
+            label="识别主语谓语",
+            kind=NodeKind.CONCEPT,
+            description="在新句中识别主语和谓语",
+        ),
+    ]
+    trackable = {
+        "simple_past",
+        "subject_verb_agreement",
+        "article_usage",
+        "sentence_boundary",
+        "identify_subject_predicate",
+    }
+    return [node.model_copy(update={"trackable": node.id in trackable}) for node in nodes]
 
 
 def canonical_edges() -> list[KnowledgeEdge]:
@@ -173,10 +201,29 @@ def canonical_edges() -> list[KnowledgeEdge]:
         for node_id, _label, parent, _description in CONCEPTS
         if parent is not None
     ]
-    return parent_edges + [
-        KnowledgeEdge(source_id=source, target_id=target, relation=relation)
-        for source, target, relation in EXTRA_EDGES
-    ]
+    return (
+        parent_edges
+        + [
+            KnowledgeEdge(source_id=source, target_id=target, relation=relation)
+            for source, target, relation in EXTRA_EDGES
+        ]
+        + [
+            KnowledgeEdge(source_id=child, target_id=parent, relation=EdgeRelation.BELONGS_TO)
+            for child, parent in [
+                ("article_usage", "article"),
+                ("sentence_boundary", "sentence_structure"),
+                ("identify_subject_predicate", "subject_predicate"),
+            ]
+        ]
+        + [
+            KnowledgeEdge(
+                source_id="identify_subject_predicate",
+                target_id="subject_verb_agreement",
+                relation=EdgeRelation.PREREQUISITE_FOR,
+                hard_prerequisite=True,
+            )
+        ]
+    )
 
 
 def seed_canonical_graph(sessions: sessionmaker[Session]) -> None:
@@ -195,5 +242,8 @@ def seed_canonical_graph(sessions: sessionmaker[Session]) -> None:
             db.execute(
                 insert(KnowledgeEdgeRecord)
                 .values(**edge.model_dump())
-                .on_conflict_do_nothing(index_elements=["source_id", "target_id", "relation"])
+                .on_conflict_do_update(
+                    index_elements=["source_id", "target_id", "relation"],
+                    set_={"hard_prerequisite": edge.hard_prerequisite},
+                )
             )

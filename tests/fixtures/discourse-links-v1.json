@@ -1,0 +1,56 @@
+{
+  "trip-base": {
+    "id": "trip-base",
+    "prompt": "Describe a class trip. Say where you went and explain what you learned.",
+    "text": "We visited the science museum on Friday. I enjoyed the visit. I also liked the workshop. I learned how a simple circuit lights a bulb.",
+    "genre": "short paragraph"
+  },
+  "trip-link": {
+    "id": "trip-link",
+    "prompt": "Describe a class trip. Say where you went and explain what you learned.",
+    "text": "We visited the science museum on Friday. I enjoyed the visit. However, I also liked the workshop. I learned how a simple circuit lights a bulb.",
+    "genre": "short paragraph"
+  },
+  "trip-gap": {
+    "id": "trip-gap",
+    "prompt": "Describe a class trip. Say where you went and explain what you learned.",
+    "text": "We visited the science museum on Friday. I enjoyed the visit. I also liked the workshop. We took the bus home after lunch.",
+    "genre": "short paragraph"
+  },
+  "sale-base": {
+    "id": "sale-base",
+    "prompt": "Choose TWO of these topics for the school sale: location, time, price. Explain how students can help.",
+    "text": "The sale will be in the gym on Friday afternoon. Students can help by sorting books into boxes. They should put a label on each box before moving it.",
+    "genre": "short paragraph"
+  },
+  "sale-link": {
+    "id": "sale-link",
+    "prompt": "Choose TWO of these topics for the school sale: location, time, price. Explain how students can help.",
+    "text": "The sale will be in the gym on Friday afternoon. Therefore the moon takes about a month to orbit Earth. Students can help by sorting books into boxes.",
+    "genre": "short paragraph"
+  },
+  "sale-gap": {
+    "id": "sale-gap",
+    "prompt": "Choose TWO of these topics for the school sale: location, time, price. Explain how students can help.",
+    "text": "The sale will be in the gym. Students can help by sorting books into boxes. They should put a label on each box before moving it.",
+    "genre": "short paragraph"
+  },
+  "club-base": {
+    "id": "club-base",
+    "prompt": "Recommend a club and give a reason. You may include a personal story.",
+    "text": "I recommend the chess club. It helps students practise planning ahead. New players can borrow a board and learn the rules from older students.",
+    "genre": "short paragraph"
+  },
+  "club-link": {
+    "id": "club-link",
+    "prompt": "Recommend a club and give a reason. You may include a personal story.",
+    "text": "I recommend the chess club. It helps students practise planning ahead. In contrast, it also helps them think carefully before making decisions.",
+    "genre": "short paragraph"
+  },
+  "club-gap": {
+    "id": "club-gap",
+    "prompt": "Recommend a club and give a reason. You may include a personal story.",
+    "text": "I recommend the chess club. My friend joined it in September. The first meeting was on a Tuesday and the next one was on a Thursday.",
+    "genre": "short paragraph"
+  }
+}

@@ -17,6 +17,7 @@ dependencies = [
   "alembic>=1.14,<2",
   "networkx>=3.4,<4",
   "fastembed>=0.6,<1",
+  "tokenizers>=0.22,<1",
   "rank-bm25>=0.2.2,<1",
   "redis>=5,<9",
   "certifi>=2025.1",

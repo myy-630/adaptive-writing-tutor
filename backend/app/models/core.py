@@ -46,6 +46,8 @@ class WritingTaskRecord(Base):
     required_points: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default="[]", nullable=False
     )
+    owner_student_id: Mapped[UUID | None] = mapped_column(ForeignKey("students.id"))
+    task_spec: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

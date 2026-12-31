@@ -15,6 +15,7 @@ from app.models import (
     StudentRecord,
     StudentStateRecord,
     TeachingSessionRecord,
+    WritingTaskRecord,
 )
 from app.services.student_state.path_mastery import PathMasteryRules
 from app.services.student_state.schemas import (
@@ -24,6 +25,7 @@ from app.services.student_state.schemas import (
     StudentStateSnapshot,
 )
 from app.services.student_state.tracing import evidence_confidence, update_ability, update_bkt
+from app.tutor.models import EvidenceValidationRecord
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, sessionmaker
@@ -129,9 +131,21 @@ class StudentStateManager:
                 summary.consecutive_failures += 1
             elif evidence.outcome == EvidenceOutcome.SUCCESS:
                 summary.consecutive_failures = 0
-            if evidence.knowledge_node_id is not None:
+            validated = db.get(EvidenceValidationRecord, evidence.id)
+            # Stage completion and hinted revision are process observations. Only
+            # source-validated independent opportunities may affect ability estimates.
+            if (
+                validated is not None
+                and validated.status == "valid"
+                and evidence.knowledge_node_id is not None
+            ):
                 self._update_knowledge(db, evidence)
-            if evidence.ability_dimension is not None and evidence.rubric_score is not None:
+            if (
+                validated is not None
+                and validated.status == "valid"
+                and evidence.ability_dimension is not None
+                and evidence.rubric_score is not None
+            ):
                 self._update_ability(db, evidence)
         return True
 
@@ -150,20 +164,6 @@ class StudentStateManager:
                 if prior is None or not self._same_values(prior, values):
                     raise DomainError("error_conflict", "Error ID has different content", 409)
                 return False
-            if error.knowledge_node_id is not None:
-                knowledge = db.get(
-                    KnowledgeStateRecord,
-                    (error.student_id, error.knowledge_node_id),
-                    with_for_update=True,
-                )
-                if (
-                    knowledge is not None
-                    and self._recent_failure_counts(db, error.student_id).get(
-                        error.knowledge_node_id, 0
-                    )
-                    >= self.path_rules.recent_failure_reopen_count
-                ):
-                    knowledge.path_mastered = False
         return True
 
     def error_counts(
@@ -217,11 +217,35 @@ class StudentStateManager:
                 .where(KnowledgeStateRecord.student_id == student_id)
                 .order_by(KnowledgeStateRecord.node_id)
             ).all()
+            receipts = db.scalars(
+                select(EvidenceValidationRecord).where(
+                    EvidenceValidationRecord.student_id == student_id,
+                    EvidenceValidationRecord.status == "valid",
+                )
+            ).all()
+            valid_targets = {value.target for value in receipts}
             active_session = (
                 db.get(TeachingSessionRecord, summary.current_session_id)
                 if summary.current_session_id is not None
                 else None
             )
+            active_task = (
+                db.get(WritingTaskRecord, active_session.task_id) if active_session else None
+            )
+            if active_task:
+                context = {
+                    "grade": active_task.grade,
+                    "genre": active_task.genre,
+                    "rubric_version": active_task.task_spec.get(
+                        "rubric_version", "observable-writing-v1"
+                    ),
+                }
+                for receipt in receipts:
+                    if (
+                        receipt.target.startswith("ability:")
+                        and receipt.payload.get("rubric_context") != context
+                    ):
+                        valid_targets.discard(receipt.target)
             patterns = self._error_counts(db, student_id)
             recent_failures = self._recent_failure_counts(db, student_id)
             return StudentStateSnapshot(
@@ -235,14 +259,22 @@ class StudentStateManager:
                 abilities=[
                     AbilityState(
                         dimension=row.dimension,
-                        rubric_score=row.rubric_score,
-                        confidence=row.confidence,
-                        evidence_count=row.evidence_count,
+                        rubric_score=row.rubric_score
+                        if f"ability:{row.dimension.value}" in valid_targets
+                        else self.settings.ability_initial_score,
+                        confidence=row.confidence
+                        if f"ability:{row.dimension.value}" in valid_targets
+                        else 0,
+                        evidence_count=row.evidence_count
+                        if f"ability:{row.dimension.value}" in valid_targets
+                        else 0,
                         updated_at=row.updated_at,
                     )
                     for row in abilities
                 ],
-                knowledge=[self._knowledge_schema(row) for row in knowledge],
+                knowledge=[
+                    self._knowledge_schema(row) for row in knowledge if row.node_id in valid_targets
+                ],
                 error_patterns=patterns,
                 recent_knowledge_failures=recent_failures,
                 prompt_dependency=PromptDependency(
@@ -399,7 +431,12 @@ class StudentStateManager:
                     LearningEvidenceRecord.knowledge_node_id,
                     func.count(LearningEvidenceRecord.id),
                 )
+                .join(
+                    EvidenceValidationRecord,
+                    EvidenceValidationRecord.evidence_id == LearningEvidenceRecord.id,
+                )
                 .where(
+                    EvidenceValidationRecord.status == "valid",
                     LearningEvidenceRecord.student_id == student_id,
                     LearningEvidenceRecord.knowledge_node_id.is_not(None),
                     LearningEvidenceRecord.outcome == EvidenceOutcome.FAILURE,
@@ -409,24 +446,7 @@ class StudentStateManager:
             )
             if node_id is not None
         }
-        error_counts = {
-            node_id: int(count)
-            for node_id, count in db.execute(
-                select(ErrorEventRecord.knowledge_node_id, func.sum(ErrorEventRecord.count))
-                .where(
-                    ErrorEventRecord.student_id == student_id,
-                    ErrorEventRecord.knowledge_node_id.is_not(None),
-                    ErrorEventRecord.observed_at >= since,
-                )
-                .group_by(ErrorEventRecord.knowledge_node_id)
-            )
-            if node_id is not None
-        }
-        return {
-            node_id: max(int(evidence_counts.get(node_id, 0)), int(error_counts.get(node_id, 0)))
-            for node_id in evidence_counts.keys() | error_counts.keys()
-            if node_id is not None
-        }
+        return evidence_counts
 
     def _verified_after_latest_failure(self, db: Session, student_id: UUID, node_id: str) -> bool:
         evidence_failure = db.scalar(

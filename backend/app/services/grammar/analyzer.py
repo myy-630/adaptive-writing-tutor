@@ -13,6 +13,13 @@ SUBJECT_VERB = re.compile(
     r"(?P<verb>go|goes|walk|walks|visit|visits|play|plays|see|sees|eat|eats|write|writes|do|does|make|makes|like|likes)\b",
     re.IGNORECASE,
 )
+# A subject-looking pronoun can instead be an object in a causative construction
+# or follow an inverted auxiliary. In both positions the next verb is bare.
+BARE_VERB_PREFIX = re.compile(
+    r"\b(?:do|does|did|can|could|may|might|must|shall|should|will|would|"
+    r"make|makes|made|let|lets|help|helps|helped)\s+$",
+    re.IGNORECASE,
+)
 PAST_FORMS = {
     "go": "went",
     "walk": "walked",
@@ -46,13 +53,21 @@ MISSING_ARTICLE = re.compile(
 WRONG_ARTICLE = re.compile(
     r"\b(?P<article>a|an)\s+(?P<noun>apple|book|dog|idea|egg)\b", re.IGNORECASE
 )
-FRAGMENT_PREFIX = re.compile(r"^(?P<prefix>Because|Although|When)\s+", re.IGNORECASE)
+FRAGMENT_PREFIX = re.compile(r"^(?P<prefix>Because(?!\s+of\b)|Although|When)\s+", re.IGNORECASE)
 RUN_ON = re.compile(
     r"\b(?:I|he|she|they|we|you)\s+(?:like|likes|went|was|had|have|am|is|are)\b"
     r"[^.!?]*?(?P<join>\s+(?:I|he|she|they|we|you))\s+"
     r"(?:like|likes|went|was|had|have|am|is|are)\b",
     re.IGNORECASE,
 )
+COORDINATING_CONJUNCTION = re.compile(r"\b(?:and|but|or|so|yet|for|nor)\s*$", re.IGNORECASE)
+
+
+def _unconnected_clauses(sentence: str):
+    for match in RUN_ON.finditer(sentence):
+        if not COORDINATING_CONJUNCTION.search(sentence[: match.start("join")]):
+            return match
+    return None
 
 
 @dataclass(frozen=True)
@@ -137,6 +152,8 @@ class GrammarAnalyzer:
         candidates: list[Candidate] = []
         past_context = PAST_MARKER.search(sentence) is not None
         for match in SUBJECT_VERB.finditer(sentence):
+            if BARE_VERB_PREFIX.search(sentence[: match.start()]):
+                continue
             subject, verb = match.group("subject").casefold(), match.group("verb").casefold()
             base = PRESENT_BASE.get(verb, verb)
             start, end = match.span("verb")
@@ -194,6 +211,30 @@ class GrammarAnalyzer:
         candidates: list[Candidate] = []
         for match in MISSING_ARTICLE.finditer(sentence):
             noun = match.group("noun")
+            # These nouns can modify another noun: "dog food" is not a
+            # singular dog, and "book club" can name an activity. The simple
+            # article rule cannot safely judge such compound phrases.
+            following = sentence[match.end() :]
+            if (
+                noun.casefold() in {"dog", "cat"}
+                and re.match(r"\s+food\b", following, re.IGNORECASE)
+            ) or (
+                noun.casefold() == "book"
+                and re.match(r"\s+club\b", following, re.IGNORECASE)
+            ):
+                continue
+            # In "have book a room", book can be a mistyped participle governing an object.
+            # An article inserted before book cannot repair this construction.
+            if (
+                noun.casefold() == "book"
+                and match.group().split()[0].casefold() in {"have", "has"}
+                and re.match(
+                    r"\s+(?:a|an|the|this|that|my|your|our|their)\b",
+                    sentence[match.end() :],
+                    re.IGNORECASE,
+                )
+            ):
+                continue
             article = "an" if noun[0].casefold() in "aeiou" else "a"
             start, end = match.span("noun")
             candidates.append(
@@ -251,7 +292,7 @@ class GrammarAnalyzer:
                     "Dependent fragment becomes an independent clause.",
                 )
             )
-        run_on = RUN_ON.search(sentence)
+        run_on = _unconnected_clauses(sentence)
         if run_on and "," not in sentence and ";" not in sentence:
             start, end = run_on.span("join")
             second_subject = run_on.group("join").strip()
@@ -275,7 +316,7 @@ class GrammarAnalyzer:
     def _structure(sentence: str) -> str:
         if FRAGMENT_PREFIX.match(sentence) and "," not in sentence:
             return "dependent_clause_only"
-        if RUN_ON.search(sentence) and "," not in sentence and ";" not in sentence:
+        if _unconnected_clauses(sentence) and "," not in sentence and ";" not in sentence:
             return "two_independent_clauses_without_connector"
         if sentence.count(". ") >= 1:
             return "two_simple_sentences"

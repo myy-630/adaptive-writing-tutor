@@ -131,16 +131,7 @@ def test_success_failure_bkt_confidence_hints_and_idempotency(state_service: tup
             make_evidence(student.id, session_id, EvidenceOutcome.SUCCESS)
         )
     state = manager.read_student_state(student.id)
-    skill = state.knowledge[0]
-    assert skill.mastery > 0.2
-    assert skill.confidence == pytest.approx(0.5)
-    assert skill.occurrence_count == 3
-    assert skill.independent_discovery_count == 1
-    assert skill.independent_revision_count == 1
-    assert skill.hint_level_total == 1
-    assert skill.micro_lesson_count == 1
-    assert skill.post_lesson_success_count == 1
-    assert skill.transfer_success_count == 1
+    assert state.knowledge == []  # Unvalidated process events cannot establish mastery.
     assert state.prompt_dependency.average_hint_level == pytest.approx(1 / 3)
     assert state.prompt_dependency.independent_revision_count == 1
     assert state.interaction.stage == TeachingStage.GRAMMAR_REVISION
@@ -156,37 +147,19 @@ def test_success_failure_bkt_confidence_hints_and_idempotency(state_service: tup
             make_evidence(student.id, session_id, EvidenceOutcome.FAILURE, node_id="articles")
         )
     state = manager.read_student_state(student.id)
-    articles = next(skill for skill in state.knowledge if skill.node_id == "articles")
-    assert articles.mastery < 0.2
-    assert articles.confidence == pytest.approx(0.5)
-    assert articles.last_failure_at is not None
+    assert state.knowledge == []
     assert state.interaction.consecutive_failures == 3
 
 
-def test_path_mastery_reopens_after_repeated_errors_and_reverification(
-    state_service: tuple,
-) -> None:
+def test_unvalidated_attempts_cannot_reopen_or_establish_path_mastery(state_service: tuple) -> None:
     manager, sessions, _ = state_service
     student, session_id = create_student_session(manager, sessions)
-    for _ in range(3):
-        manager.record_evidence(
-            make_evidence(student.id, session_id, EvidenceOutcome.SUCCESS, hint_level=0)
-        )
-    skill = manager.read_student_state(student.id).knowledge[0]
-    assert skill.path_mastered
-
-    manager.record_evidence(make_evidence(student.id, session_id, EvidenceOutcome.FAILURE))
-    assert manager.read_student_state(student.id).knowledge[0].path_mastered
-    manager.record_evidence(make_evidence(student.id, session_id, EvidenceOutcome.FAILURE))
+    for outcome in [EvidenceOutcome.SUCCESS] * 3 + [EvidenceOutcome.FAILURE] * 2:
+        manager.record_evidence(make_evidence(student.id, session_id, outcome, hint_level=0))
     state = manager.read_student_state(student.id)
-    assert not state.knowledge[0].path_mastered
-    assert state.recent_knowledge_failures["subject_verb_agreement"] == 2
-
-    for _ in range(2):
-        manager.record_evidence(
-            make_evidence(student.id, session_id, EvidenceOutcome.SUCCESS, hint_level=0)
-        )
-    assert manager.read_student_state(student.id).knowledge[0].path_mastered
+    assert state.knowledge == []
+    assert state.recent_knowledge_failures == {}
+    assert state.prompt_dependency.evidence_count == 5
 
 
 def test_open_ability_ema_and_reader_interface(state_service: tuple) -> None:
@@ -209,9 +182,9 @@ def test_open_ability_ema_and_reader_interface(state_service: tuple) -> None:
         for ability in reader.read_student_state(student.id).abilities
         if ability.dimension == AbilityDimension.CONTENT
     )
-    assert content.rubric_score == pytest.approx(0.455)
-    assert content.confidence == pytest.approx(0.4)
-    assert content.evidence_count == 2
+    assert content.rubric_score == 0.5
+    assert content.confidence == 0
+    assert content.evidence_count == 0
     grammar = next(
         ability
         for ability in reader.read_student_state(student.id).abilities
@@ -281,7 +254,8 @@ def test_same_evidence_id_with_changed_content_is_rejected(state_service: tuple)
     manager.record_evidence(evidence)
     with pytest.raises(DomainError, match="different content"):
         manager.record_evidence(evidence.model_copy(update={"outcome": EvidenceOutcome.FAILURE}))
-    assert manager.read_student_state(student.id).knowledge[0].evidence_count == 1
+    assert manager.read_student_state(student.id).knowledge == []
+    assert manager.read_student_state(student.id).prompt_dependency.evidence_count == 1
 
 
 def test_state_survives_new_engine_and_manager(state_service: tuple) -> None:
@@ -291,7 +265,10 @@ def test_state_survives_new_engine_and_manager(state_service: tuple) -> None:
     second_engine = create_database_engine(Settings())
     try:
         restarted_manager = StudentStateManager(create_session_factory(second_engine), Settings())
-        assert restarted_manager.read_student_state(student.id).knowledge[0].evidence_count == 1
+        assert restarted_manager.read_student_state(student.id).knowledge == []
+        assert (
+            restarted_manager.read_student_state(student.id).prompt_dependency.evidence_count == 1
+        )
     finally:
         second_engine.dispose()
 
@@ -302,7 +279,7 @@ def test_tracing_formulas_and_edge_values() -> None:
     assert update_bkt(0.2, False, settings) < 0.2
     assert 0 <= update_bkt(0.0, False, settings) <= 1
     assert 0 <= update_bkt(1.0, True, settings) <= 1
-    assert update_ability(0.5, 1.0, settings) == pytest.approx(0.65)
+    assert update_ability(0.5, 1.0, settings) == pytest.approx(0.6)
     assert evidence_confidence(0, settings) == 0
     assert evidence_confidence(100, settings) < 1
 

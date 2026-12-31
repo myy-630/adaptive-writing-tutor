@@ -140,10 +140,21 @@ class PedagogyPolicy:
             candidates.discard(Action.DIRECT_EXPLANATION)
         if context.last_action_succeeded is not True:
             candidates.discard(Action.TRANSFER_PRACTICE)
+        if context.versioned_evidence:
+            ceiling = (
+                4
+                if self._direct_explanation_trigger(context)
+                else min(3, 1 + context.verified_issue_failures)
+            )
+            candidates = {action for action in candidates if SCAFFOLD_LEVEL[action] <= ceiling}
         return candidates
 
     @staticmethod
     def _direct_explanation_trigger(context: PolicyContext) -> bool:
+        if context.versioned_evidence:
+            return context.mode != TeachingMode.INDEPENDENT and (
+                context.verified_issue_failures >= 2 or context.intent.requests_direct_answer
+            )
         return (
             context.mode != TeachingMode.INDEPENDENT
             and context.consecutive_failures >= 3
@@ -156,6 +167,8 @@ class PedagogyPolicy:
     def _target_level(context: PolicyContext) -> int:
         if context.mode == TeachingMode.INDEPENDENT:
             return 0
+        if context.versioned_evidence:
+            return min(4, 1 + context.verified_issue_failures)
         if (
             context.mastery >= 0.75
             and context.mastery_confidence >= 0.5

@@ -17,9 +17,7 @@ from app.domain import Student, TeachingMode, TeachingStage
 from app.domain.enums import EvidenceOutcome, ToolCallStatus
 from app.domain.schemas import ErrorRecord, LearningEvidence
 from app.models import (
-    AbilityStateRecord,
     DraftRecord,
-    StudentStateRecord,
     TeachingSessionRecord,
     WorkflowEventRecord,
     WritingTaskRecord,
@@ -295,7 +293,7 @@ def test_full_essay_workflow_and_idempotent_response() -> None:
         assert [result.stage for result in results] == list(TeachingStage) + [
             TeachingStage.FINAL_EVALUATION
         ]
-        assert results[-2].feedback == "Independent Draft 2 recorded."
+        assert results[-2].feedback == "已提交二次重写。"
         assert results[-2].teaching_text is None
         assert results[-2].evaluation_verdict is None
         assert results[-1].completed is True
@@ -309,7 +307,7 @@ def test_full_essay_workflow_and_idempotent_response() -> None:
                 db.scalar(
                     select(func.count(DraftRecord.id)).where(DraftRecord.task_id == session.task_id)
                 )
-                == 6
+                == 5  # Identical text reuses its immutable draft version.
             )
             assert (
                 db.scalar(
@@ -334,25 +332,11 @@ def test_full_essay_workflow_and_idempotent_response() -> None:
         abilities = {
             item.dimension.value: item for item in manager.read_student_state(student_id).abilities
         }
-        assert {name: item.evidence_count for name, item in abilities.items()} == {
-            "content": 1,
-            "grammar": 2,
-            "prompt_analysis": 1,
-            "sentence_expression": 1,
-            "structure": 1,
-        }
-        expected_scores = {name: settings.ability_initial_score for name in abilities}
-        for event in sorted(events, key=lambda item: item.created_at):
-            outcome = event.stage_outcome or {}
-            if outcome.get("rubric"):
-                dimension = outcome["evidence"]["ability_dimension"]
-                expected_scores[dimension] = (
-                    settings.ability_ema_alpha * outcome["rubric"]["score"]
-                    + (1 - settings.ability_ema_alpha) * expected_scores[dimension]
-                )
-        for name, ability in abilities.items():
-            assert ability.rubric_score == pytest.approx(expected_scores[name])
-        assert sum(ability.evidence_count for ability in abilities.values()) == 6
+        # Guided stage rubrics remain auditable process scores, not independent ability.
+        assert all(item.evidence_count == 0 for item in abilities.values())
+        assert all(
+            item.rubric_score == settings.ability_initial_score for item in abilities.values()
+        )
         assert manager.read_student_state(student_id).prompt_dependency.evidence_count == 8
     finally:
         engine.dispose()
@@ -397,8 +381,8 @@ def test_scored_evidence_recovery_after_stage_commit() -> None:
             for item in manager.read_student_state(student_id).abilities
             if item.dimension.value == "prompt_analysis"
         )
-        assert prompt_after.evidence_count == 1
-        assert prompt_after.rubric_score > prompt_before.rubric_score
+        assert prompt_after.evidence_count == 0
+        assert prompt_after.rubric_score == prompt_before.rubric_score
         with sessions() as db:
             session = db.get(TeachingSessionRecord, session_id)
             assert session is not None and session.stage == TeachingStage.FIRST_DRAFT
@@ -458,8 +442,8 @@ def test_stage_failure_invalid_input_and_entry_gate() -> None:
             prompt_ability = next(
                 item for item in state.abilities if item.dimension.value == "prompt_analysis"
             )
-            assert prompt_ability.evidence_count == 1
-            assert prompt_ability.rubric_score < 0.5
+            assert prompt_ability.evidence_count == 0
+            assert prompt_ability.rubric_score == 0.5
             assert (
                 prompt_ability.rubric_score
                 > (1 - settings.ability_ema_alpha) * settings.ability_initial_score
@@ -644,7 +628,7 @@ def test_resume_after_model_interruption_without_duplicate_evidence() -> None:
                 await workflow.run(
                     session_id=session_id, student_id=student_id, submission=submission
                 )
-            assert manager.read_student_state(student_id).prompt_dependency.evidence_count == 1
+            assert manager.read_student_state(student_id).prompt_dependency.evidence_count == 0
             restarted = WritingWorkflow(
                 store=store,
                 manager=manager,
@@ -678,7 +662,7 @@ def test_resume_after_model_interruption_without_duplicate_evidence() -> None:
         engine.dispose()
 
 
-def test_independent_mode_suppresses_teaching_generation() -> None:
+def test_independent_mode_suppresses_teaching_generation(monkeypatch) -> None:
     provider = ScriptedProvider()
     setup = setup_workflow(provider)
     (
@@ -695,16 +679,8 @@ def test_independent_mode_suppresses_teaching_generation() -> None:
         teacher,
         evaluator,
     ) = setup
-    with sessions.begin() as db:
-        for ability in db.scalars(
-            select(AbilityStateRecord).where(AbilityStateRecord.student_id == student_id)
-        ):
-            ability.rubric_score = 0.9
-            ability.evidence_count = 5
-        summary = db.get(StudentStateRecord, student_id)
-        assert summary is not None
-        summary.independent_revision_count = 3
-        summary.evidence_count = 3
+    # Isolate rendering in independent mode; raw legacy ability rows cannot select this mode.
+    monkeypatch.setattr(PlannerAgent, "_mode", staticmethod(lambda state: TeachingMode.INDEPENDENT))
 
     async def run():
         async with WritingWorkflow.postgres_checkpointer(settings) as saver:
@@ -746,7 +722,7 @@ def test_independent_mode_suppresses_teaching_generation() -> None:
             for item in manager.read_student_state(student_id).abilities
             if item.dimension.value == "prompt_analysis"
         )
-        assert prompt_ability.evidence_count == 6
+        assert prompt_ability.evidence_count == 0
     finally:
         engine.dispose()
 
@@ -908,7 +884,7 @@ def test_workflow_degrades_when_retrieval_index_is_missing(tmp_path) -> None:
         assert wrong.stage_passed is False
         assert correct.stage == TeachingStage.STRUCTURE_REVISION
         assert correct.stage_passed is True
-        assert manager.read_student_state(student_id).prompt_dependency.transfer_success_count == 1
+        assert manager.read_student_state(student_id).prompt_dependency.transfer_success_count == 0
         assert any(
             item.tool_name == "find_teaching_material" and item.status == ToolCallStatus.DEGRADED
             for item in trace_store.for_session(session_id)

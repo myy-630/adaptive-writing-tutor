@@ -13,6 +13,15 @@ export function sessionFor(stage: Stage, mode: SessionView['mode'] = 'guided'): 
     },
     last_result: null,
     grammar_hints: [{ start_offset: 2, end_offset: 5, original_expression: 'has', category: 'subject_verb_agreement', knowledge_node_id: 'grammar.sva' }],
+    grammar_highlights: [{ start_offset: 2, end_offset: 5, original_expression: 'has', category: 'subject_verb_agreement', knowledge_node_id: 'grammar.sva' }],
+    grammar_lesson: null,
+    grammar_map: [
+      { id: 'grammar', label: '语法', parent_id: null },
+      { id: 'words', label: '词法', parent_id: 'grammar' },
+      { id: 'verb', label: '动词', parent_id: 'words' },
+      { id: 'grammar.sva', label: '主谓一致', parent_id: 'verb' },
+      { id: 'sentence', label: '句子结构', parent_id: 'grammar' },
+    ],
     knowledge_paths: [{ target: { node: { id: 'grammar.sva', label: '主谓一致', description: 'Match the verb to the subject.' }, mastery: 0.45, confidence: 0.7, evidence_count: 2 }, prerequisites: [] }],
   }
 }

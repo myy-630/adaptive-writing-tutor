@@ -1,5 +1,8 @@
 import asyncio
+import hashlib
+import json
 import logging
+import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -29,16 +32,16 @@ class ReadStateArgs(ToolArgs):
 
 
 class NodeArgs(ToolArgs):
-    node_id: str = Field(min_length=1)
+    node_id: str = Field(min_length=1, max_length=100)
 
 
 class LearningPathArgs(ToolArgs):
     student_id: UUID
-    goal_node_id: str = Field(min_length=1)
+    goal_node_id: str = Field(min_length=1, max_length=100)
 
 
 class SearchArgs(ToolArgs):
-    text: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=1000)
     top_k: int = Field(default=3, ge=1, le=10)
     knowledge_node_id: str | None = None
 
@@ -49,7 +52,7 @@ class ToolSpec:
     args_type: type[ToolArgs]
     handler: Callable[[Any], object]
     fallback: Callable[[Any], object] | None = None
-    timeout_seconds: float = 5.0
+    timeout_seconds: float = 2.0
     retries: int = 1
 
 
@@ -95,35 +98,40 @@ class AgentToolRuntime:
                 error_code="invalid_arguments",
             )
             raise
+        from app.tutor.tool_runtime import transient
+
         last_error: Exception | None = None
-        for _ in range(spec.retries + 1):
+        deadline = monotonic() + spec.timeout_seconds
+        for attempt in range(min(spec.retries, 1) + 1):
             try:
-                result = await asyncio.wait_for(
-                    asyncio.to_thread(spec.handler, parsed), timeout=spec.timeout_seconds
-                )
+                async with asyncio.timeout_at(deadline):
+                    result = await asyncio.to_thread(spec.handler, parsed)
                 self._record(actor, session_id, name, parsed, ToolCallStatus.SUCCESS, started)
                 return result
             except Exception as exc:
                 last_error = exc
-                logger.warning("tool call failed: actor=%s tool=%s error=%s", actor, name, exc)
-        if spec.fallback is not None:
-            try:
-                result = await asyncio.wait_for(
-                    asyncio.to_thread(spec.fallback, parsed), timeout=spec.timeout_seconds
+                self._record(
+                    actor,
+                    session_id,
+                    name,
+                    parsed,
+                    ToolCallStatus.FAILURE,
+                    started,
+                    error_code=getattr(exc, "code", type(exc).__name__),
                 )
+                if not transient(exc) or attempt >= spec.retries or monotonic() >= deadline:
+                    break
+                await asyncio.sleep(
+                    min(0.05 + random.random() * 0.05, max(0, deadline - monotonic()))
+                )
+        if spec.fallback is not None and monotonic() < deadline:
+            try:
+                async with asyncio.timeout_at(deadline):
+                    result = await asyncio.to_thread(spec.fallback, parsed)
                 self._record(actor, session_id, name, parsed, ToolCallStatus.DEGRADED, started)
                 return result
             except Exception as exc:
                 last_error = exc
-        self._record(
-            actor,
-            session_id,
-            name,
-            parsed,
-            ToolCallStatus.FAILURE,
-            started,
-            error_code=type(last_error).__name__ if last_error else "unknown",
-        )
         raise DomainError("tool_failed", f"Tool {name} failed", 503) from last_error
 
     def _record(
@@ -140,7 +148,11 @@ class AgentToolRuntime:
             session_id=session_id,
             actor=actor,
             tool_name=name,
-            arguments=arguments.model_dump(mode="json"),
+            arguments={
+                "args_sha256": hashlib.sha256(
+                    json.dumps(arguments.model_dump(mode="json"), sort_keys=True).encode()
+                ).hexdigest()
+            },
             status=status,
             duration_ms=int((monotonic() - started) * 1000),
             error_code=error_code,
@@ -148,7 +160,10 @@ class AgentToolRuntime:
         )
         self.trace.append(record)
         if self.recorder is not None:
-            self.recorder(record)
+            try:
+                self.recorder(record)
+            except Exception:
+                logger.exception("tool trace write failed")
 
 
 def build_agent_tools(
@@ -191,6 +206,7 @@ def build_agent_tools(
         ToolSpec(
             actors=frozenset({"planner", "teaching"}),
             args_type=SearchArgs,
+            timeout_seconds=3.0,
             handler=lambda args: retriever.search(
                 RetrievalQuery(
                     text=args.text,
@@ -214,6 +230,7 @@ def build_agent_tools(
         ToolSpec(
             actors=frozenset({"planner"}),
             args_type=SearchArgs,
+            timeout_seconds=3.0,
             handler=lambda args: retriever.find_writing_prompts(args.text, args.top_k),
             fallback=lambda _args: [],
         ),

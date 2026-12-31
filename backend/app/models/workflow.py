@@ -23,4 +23,5 @@ class WorkflowEventRecord(Base):
     policy_decision: Mapped[dict | None] = mapped_column(JSONB)
     completed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     result: Mapped[dict | None] = mapped_column(JSONB)
+    context_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

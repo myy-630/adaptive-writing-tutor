@@ -29,13 +29,20 @@ class GrammarKnowledgeGraph:
                 kind=row.kind,
                 description=row.description,
                 aliases=row.aliases,
+                trackable=row.trackable,
+                graph_version=row.graph_version,
             )
             for row in node_rows
         }
         self.graph = nx.MultiDiGraph()
         self.graph.add_nodes_from(self.nodes)
         for row in edge_rows:
-            self.graph.add_edge(row.source_id, row.target_id, key=row.relation.value)
+            self.graph.add_edge(
+                row.source_id,
+                row.target_id,
+                key=row.relation.value,
+                hard_prerequisite=row.hard_prerequisite,
+            )
         self.error_aliases: dict[str, str] = {}
         for node in self.nodes.values():
             if node.kind == NodeKind.ERROR:
@@ -68,7 +75,7 @@ class GrammarKnowledgeGraph:
     def prerequisites(self, node_id: str, *, transitive: bool = False) -> list[KnowledgeNode]:
         if node_id not in self.nodes:
             return []
-        prerequisite_graph = self._prerequisite_graph()
+        prerequisite_graph = self._prerequisite_graph(hard_only=False)
         ids = (
             nx.ancestors(prerequisite_graph, node_id)
             if transitive
@@ -116,7 +123,7 @@ class GrammarKnowledgeGraph:
 
     def validate(self) -> GraphValidation:
         isolated = sorted(node_id for node_id in self.nodes if self.graph.degree(node_id) == 0)
-        prerequisite_graph = self._prerequisite_graph()
+        prerequisite_graph = self._prerequisite_graph(hard_only=False)
         cycles = sorted({node for cycle in nx.simple_cycles(prerequisite_graph) for node in cycle})
         invalid: list[str] = []
         parent_count = {node_id: 0 for node_id in self.nodes}
@@ -167,12 +174,13 @@ class GrammarKnowledgeGraph:
             raise DomainError("invalid_knowledge_graph", "Grammar graph validation failed", 500)
         return result
 
-    def _prerequisite_graph(self) -> nx.DiGraph:
+    def _prerequisite_graph(self, *, hard_only: bool = True) -> nx.DiGraph:
         graph = nx.DiGraph()
         graph.add_nodes_from(self.nodes)
         graph.add_edges_from(
             (source, target)
-            for source, target, relation in self.graph.edges(keys=True)
+            for source, target, relation, data in self.graph.edges(keys=True, data=True)
             if relation == EdgeRelation.PREREQUISITE_FOR.value
+            and (not hard_only or data.get("hard_prerequisite", True))
         )
         return graph

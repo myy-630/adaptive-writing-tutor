@@ -31,10 +31,10 @@ class Student(DomainModel):
 
 class WritingTask(DomainModel):
     id: UUID = Field(default_factory=uuid4)
-    prompt: str = Field(min_length=1)
+    prompt: str = Field(min_length=1, max_length=8000)
     genre: str = Field(min_length=1, max_length=100)
     grade: int = Field(ge=7, le=12)
-    required_points: list[str] = Field(default_factory=list)
+    required_points: list[str] = Field(default_factory=list, max_length=20)
 
 
 class Draft(DomainModel):
@@ -157,6 +157,7 @@ class EvaluationResult(DomainModel):
     session_id: UUID
     verdict: EvaluationVerdict
     violations: list[str] = Field(default_factory=list)
+    unsupported_case_ids: list[UUID] = Field(default_factory=list)
     directive: str | None = None
     evaluated_at: datetime
 

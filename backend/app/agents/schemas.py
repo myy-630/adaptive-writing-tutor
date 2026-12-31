@@ -6,6 +6,7 @@ from app.domain.schemas import DomainModel, TeachingDecision
 from app.services.grammar.schemas import GrammarError
 from app.services.knowledge_graph.schemas import LearningPath
 from app.services.pedagogy.schemas import PolicyContext
+from app.tutor.schemas import DiagnosisReport, LeafCaseReference
 from pydantic import Field
 
 
@@ -21,6 +22,8 @@ class PlannerPlan(DomainModel):
     next_transfer_task_id: UUID | None = None
     scaffold_adjustment: Literal["increase", "decrease", "hold"]
     rationale: str = Field(min_length=1)
+    target_issue_id: UUID | None = None
+    draft_version: int | None = None
 
 
 class TeachingRequest(DomainModel):
@@ -33,6 +36,9 @@ class TeachingRequest(DomainModel):
     issue: GrammarError | None = None
     revision_directive: str | None = None
     transfer_prompt: str | None = None
+    diagnosis_report: DiagnosisReport | None = None
+    current_question: str = ""
+    micro_test: dict | None = None
 
 
 class TeachingText(DomainModel):
@@ -48,6 +54,14 @@ class TeachingTurn(DomainModel):
     target_knowledge_node_id: str | None
     text: str | None = Field(default=None, min_length=1)
     used_resource_ids: list[UUID] = Field(default_factory=list)
+    target_issue_id: UUID | None = None
+    draft_version: int | None = None
+    hint_level: int = Field(default=0, ge=0, le=4)
+    student_action: str | None = None
+    used_case_ids: list[UUID] = Field(default_factory=list)
+    case_references: list[LeafCaseReference] = Field(default_factory=list, max_length=2)
+    evidence_quotes: list[str] = Field(default_factory=list)
+    status: Literal["complete", "degraded", "independent", "pending_review"] = "complete"
 
 
 class EvaluatorJudgement(DomainModel):
@@ -58,3 +72,5 @@ class EvaluatorJudgement(DomainModel):
     stage_appropriate: bool
     ghostwriting: bool
     rationale: str = Field(min_length=1)
+    case_strategies_applied: bool | None = None
+    case_action_quotes: list[str] = Field(default_factory=list, max_length=2)

@@ -19,3 +19,33 @@ data/indexes/*
 !data/processed/mrbench_mathdial_v1_sample.meta.json
 !data/processed/MRBENCH_LICENSE.md
 !data/indexes/.gitkeep
+
+# Local credentials and machine-specific configuration
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.local
+/配置.txt
+/client.py
+
+# Private material, local research notes and generated outputs
+/labs/
+/reports/
+/data/leaf/
+# New experiment files may embed corpus excerpts. Existing reviewed scripts stay tracked.
+/scripts/experiments/*
+/docs/TUTORAGENT_ARCHITECTURE_V038.md
+/docs/V038_IMPLEMENTATION.md
+/.private/
+/*.pdf
+/*.doc*
+/*.xlsx
+/*.ppt*
+/*.zip
+/*.txt
+*.sqlite*
+*.dump
+*.log

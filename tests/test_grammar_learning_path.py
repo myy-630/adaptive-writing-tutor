@@ -94,7 +94,7 @@ def test_path_orders_full_prerequisites_then_long_term_review() -> None:
     ]
     assert path.review_node_ids == ["review_goal"]
     assert path.next_node_id == "middle"
-    assert [step.mastery_state for step in path.steps[:3]] == ["mastered", "verify", "learn"]
+    assert [step.mastery_state for step in path.steps[:3]] == ["mastered", "verify", "unknown"]
     assert path.steps[2].blocked_by_node_ids == ["middle"]
     assert path.steps[4].purpose == "review"
 

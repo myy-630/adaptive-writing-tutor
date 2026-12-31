@@ -71,6 +71,16 @@ def test_sentence_structure_errors(analyzer: GrammarAnalyzer) -> None:
     assert run_on.corrected_structure == "two_simple_sentences"
 
 
+def test_coordinated_clauses_are_not_reported_as_a_run_on(analyzer: GrammarAnalyzer) -> None:
+    text = "She is very happy and I am also happy."
+    assert all(error.subtype != "run_on" for error in analyzer.analyze(text).errors)
+    assert analyzer.analyze(text).errors == []
+    assert any(
+        error.subtype == "run_on"
+        for error in analyzer.analyze("I like apples I like bananas.").errors
+    )
+
+
 def test_multiple_errors_offsets_and_order_are_stable(analyzer: GrammarAnalyzer) -> None:
     text = "She go to school.\nI saw dog."
     first = analyzer.analyze(text)
@@ -115,6 +125,7 @@ def test_missing_graph_mapping_fails_explicitly(analyzer: GrammarAnalyzer) -> No
 def test_raw_diagnostics_not_exposed_on_student_api() -> None:
     with TestClient(create_app(settings=Settings())) as client:
         paths = client.get("/openapi.json").json()["paths"]
-    assert all("grammar" not in path and "diagnos" not in path for path in paths)
+    assert all("grammar" not in path for path in paths)
+    assert "/diagnosis-reports/{report_id}" in paths
     assert "action" not in GrammarError.model_fields
     assert "teaching_decision" not in GrammarAnalysis.model_fields

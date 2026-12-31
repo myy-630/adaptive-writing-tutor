@@ -10,6 +10,7 @@ from app.models.student_state import (
 )
 from app.models.tool_trace import ToolCallRecordRow
 from app.models.workflow import WorkflowEventRecord
+from app.tutor import models as tutor_models  # noqa: F401
 
 __all__ = [
     "AbilityStateRecord",

@@ -69,7 +69,7 @@ def test_api_starts_and_reports_postgres_readiness() -> None:
 
 
 def test_unavailable_database_has_explicit_response() -> None:
-    settings = Settings(database_url="postgresql+psycopg://myy@127.0.0.1:1/missing")
+    settings = Settings(database_url="postgresql+psycopg://test@127.0.0.1:1/missing")
     with TestClient(create_app(settings=settings)) as client:
         response = client.get("/health/ready")
         assert response.status_code == 503

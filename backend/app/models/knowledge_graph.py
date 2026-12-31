@@ -1,4 +1,4 @@
-from sqlalchemy import Enum, ForeignKey, String, Text
+from sqlalchemy import Boolean, Enum, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -18,6 +18,10 @@ class KnowledgeNodeRecord(Base):
     )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     aliases: Mapped[list[str]] = mapped_column(JSONB, default=list, nullable=False)
+    trackable: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    graph_version: Mapped[str] = mapped_column(
+        String(40), default="v038.1", server_default="v038.1"
+    )
 
 
 class KnowledgeEdgeRecord(Base):
@@ -29,3 +33,4 @@ class KnowledgeEdgeRecord(Base):
         Enum(EdgeRelation, native_enum=False, create_constraint=True, values_callable=enum_values),
         primary_key=True,
     )
+    hard_prerequisite: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
